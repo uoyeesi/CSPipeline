@@ -1,0 +1,16 @@
+# What Docker should not send to the build. The image needs only the package,
+# pyproject.toml, README.md and LICENSE.
+.git
+.github
+.vs
+.venv
+venv
+**/__pycache__
+*.egg-info
+build
+dist
+tests
+examples
+images
+outline
+docker

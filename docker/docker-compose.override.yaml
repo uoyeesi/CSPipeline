@@ -1,0 +1,49 @@
+# Adds what CSPipeline needs to Airflow's own docker-compose.yaml. Put this file
+# next to the one downloaded from Airflow: `docker compose` reads both and merges them.
+#
+# It adds a MongoDB, gives the worker the two connections the tasks use, and
+# switches off Airflow's example DAGs so that yours is easy to find.
+#
+# ${COURTLISTENER_TOKEN} comes from the .env file in the same folder.
+
+x-cspipeline-settings: &cspipeline-settings
+  AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+
+services:
+  mongo:
+    image: mongo:8
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: rootpassword
+    volumes:
+      - mongo-db-volume:/data/db
+    restart: always
+    # To look at the data with a tool on your own computer, such as MongoDB Compass,
+    # take the # off the next two lines. Leave them if something else already uses port 27017.
+    # ports:
+    #   - "27017:27017"
+
+  # Tasks run in the worker, so that is where the connections are needed.
+  # Airflow reads a connection from a variable named AIRFLOW_CONN_ and then its id.
+  airflow-worker:
+    environment:
+      <<: *cspipeline-settings
+      AIRFLOW_CONN_DEFAULT_API: '{"conn_type": "http", "host": "https://www.courtlistener.com/api/rest/v4", "extra": {"Authorization": "Token ${COURTLISTENER_TOKEN}"}}'
+      AIRFLOW_CONN_DEFAULT_MONGO: '{"conn_type": "mongo", "host": "mongo", "port": 27017, "login": "root", "password": "rootpassword", "extra": {"authSource": "admin"}}'
+    depends_on:
+      mongo:
+        condition: service_started
+
+  airflow-apiserver:
+    environment: *cspipeline-settings
+  airflow-scheduler:
+    environment: *cspipeline-settings
+  airflow-dag-processor:
+    environment: *cspipeline-settings
+  airflow-triggerer:
+    environment: *cspipeline-settings
+  airflow-init:
+    environment: *cspipeline-settings
+
+volumes:
+  mongo-db-volume:

@@ -1,0 +1,73 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  # The pipeline itself, with no Airflow and no database, on both systems.
+  tests:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      # The pipeline needs nothing installed. The tests make real requests to a local server, with this.
+      - name: Install what the tests use
+        run: python -m pip install requests
+
+      - name: Tests
+        run: python -m unittest
+
+      # One command per step: on Windows, a step only fails if its last command does.
+      - name: Run the demo
+        run: python -m cspipeline.demo
+
+      - name: Run the demo against a rate limit
+        run: python -m cspipeline.demo --rate-limit 30
+
+  # The same tests again with the real Airflow and a real MongoDB, so that nothing is a stand-in.
+  # This is the job that proves the Airflow layer fits Airflow.
+  airflow-and-mongodb:
+    runs-on: ubuntu-latest
+    services:
+      mongo:
+        image: mongo:8
+        ports:
+          - 27017:27017
+    env:
+      AIRFLOW_VERSION: "3.4.1"
+      AIRFLOW_HOME: ${{ runner.temp }}/airflow
+      AIRFLOW__CORE__UNIT_TEST_MODE: "True"
+      AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+      CSPIPELINE_TEST_MONGO_URI: mongodb://localhost:27017
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      # Airflow is installed the way its documentation says: a set version, held to its tested dependencies.
+      - name: Install Airflow with its HTTP and MongoDB providers
+        run: >
+          python -m pip install "apache-airflow==${AIRFLOW_VERSION}"
+          apache-airflow-providers-http apache-airflow-providers-mongo
+          --constraint "https://raw.githubusercontent.com/apache/airflow/constraints-${AIRFLOW_VERSION}/constraints-3.12.txt"
+
+      - name: Tests
+        run: python -m unittest -v
+
+      # A test that skips itself looks like a pass. Here, with everything installed, none may skip.
+      - name: Check that no test was skipped
+        run: python -m tests.none_skipped

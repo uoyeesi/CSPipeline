@@ -1,0 +1,43 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cspipeline"
+version = "0.2.0"
+description = "A small ETL pipeline for Apache Airflow: pages through an API, batches the ids, and loads documents into MongoDB."
+readme = "README.md"
+requires-python = ">=3.10"
+authors = [
+    { name = "Nick Suchecki" },
+    { name = "Vincent Livant" },
+    { name = "Kevin Sokoli" },
+    { name = "Farhan Warsame" },
+    { name = "Rajath Shetty" },
+    { name = "Luke Vu" },
+    { name = "Jack Davis" },
+    { name = "Oscar Vergara" },
+]
+keywords = ["airflow", "ETL", "pipeline", "courts", "court data"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Education",
+    "Programming Language :: Python :: 3",
+]
+# The pipeline itself needs nothing beyond Python. Airflow and MongoDB are only
+# needed to run it as Airflow tasks, and `requests` only by the tests.
+dependencies = []
+
+[project.optional-dependencies]
+airflow = [
+    "apache-airflow>=2.7",
+    "apache-airflow-providers-http",
+    "apache-airflow-providers-mongo",
+]
+test = ["requests"]
+
+[project.urls]
+Repository = "https://github.com/uoyeesi/CSPipeline"
+
+[tool.setuptools.packages.find]
+include = ["cspipeline*"]

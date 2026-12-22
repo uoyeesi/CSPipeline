@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Packaging
+build/
+dist/
+.eggs/
+sdist/
+*.egg-info/
+*.egg
+
+# Editors
+.vs/
+.vscode/
+.idea/
+
+# Docker: your own settings, with your API token in them
+.env
