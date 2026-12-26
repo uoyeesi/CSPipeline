@@ -8,6 +8,8 @@ Each step ends with something to check. Do not go on until the check passes.
 
 The commands are written for the Windows Command Prompt. On macOS and Linux they are the same except where a step says so.
 
+**Where this stands.** Steps 1 to 6 have been run as written, on Windows with Docker Desktop and Airflow 3.4.1. Steps 7 and 8, the run against CourtListener itself, have not been run end to end yet.
+
 **You need**
 
 - Docker Desktop, or Docker with Compose 2.14 or newer, with at least 4 GB of memory given to Docker.
@@ -16,7 +18,7 @@ The commands are written for the Windows Command Prompt. On macOS and Linux they
 
 ## Step 1. Check Docker
 
-Start Docker Desktop and wait until it says the engine is running. Then:
+Start Docker Desktop and wait until it says the engine is running. It has to be running whenever you use the commands in this guide, and it does not always start with the computer. Then:
 
 ```
 docker --version
@@ -27,9 +29,13 @@ docker info --format "{{.MemTotal}}"
 
 **Check:** the third command prints `Hello from Docker!`, and the last prints a number above 4000000000, which is 4 GB.
 
+If Docker Desktop will not install or will not start, see [the Windows problems](#if-docker-desktop-will-not-install-or-start-on-windows) near the end.
+
 ## Step 2. Get a CourtListener token
 
-Sign in to CourtListener and open your [API token page](https://www.courtlistener.com/profile/api-token/). The token is a long line of letters and digits. Treat it like a password: it goes in one file on your computer, and nowhere else.
+Every CourtListener account has a token. Sign in, then open Free Law Project's page [What is my CourtListener API Token?](https://wiki.free.law/c/courtlistener/help/api/rest/faqs/what-is-my-courtlistener-api-token) and use its **My Token** button, which opens the page of your profile that shows it.
+
+The token is a long line of letters and digits. Treat it like a password: it goes in one file on your computer, and nowhere else. If it is ever revealed, your profile can replace it.
 
 **Check:** you can see your token on that page.
 
@@ -93,9 +99,12 @@ Replace `put-your-token-here` with your token, with nothing around it, and save.
 
 ```
 docker compose config --services
+docker compose config --images
 ```
 
-It lists nine services, with `mongo` among them. If it prints an error, it names the file and the line.
+The first lists nine services, with `mongo` among them. The second shows `cspipeline-airflow:3.4.1` and `mongo:8`, and nothing that starts with `apache/airflow`. If either prints an error, it names the file and the line.
+
+Do not paste the output of plain `docker compose config` anywhere: that form prints your token.
 
 ## Step 6. Start it
 
@@ -118,6 +127,18 @@ The first command starts everything and gives you the prompt back. The second sh
 
 ## Step 7. Run the pipeline
 
+First, three checks that Airflow has read the DAG and that the worker has your token. The last one does not print the token:
+
+```
+docker compose exec airflow-scheduler airflow dags list
+docker compose exec airflow-scheduler airflow dags list-import-errors
+docker compose exec airflow-worker python -c "import os; a=os.environ.get('AIRFLOW_CONN_DEFAULT_API',''); print('token:', 'MISSING' if not a else 'NOT FILLED IN' if 'put-your-token-here' in a else 'set')"
+```
+
+**Check:** the first lists `CourtListener_Daily`, the second reports no errors, and the third prints `token: set`.
+
+Then:
+
 1. Open `http://localhost:8080` and sign in as `airflow`, with the password `airflow`.
 2. Find **CourtListener_Daily** in the list of DAGs. It starts switched off.
 3. Switch it on with its toggle. One run should start by itself within a minute, so do not press Trigger as well: each run uses about 42 of the 125 requests CourtListener allows a free account in a day. If no run has appeared after two minutes, press Trigger once.
@@ -125,17 +146,18 @@ The first command starts everything and gives you the prompt back. The second sh
 
 `extract_op_1` takes about nine minutes, because it waits 13 seconds between requests to stay inside CourtListener's limit of five a minute. Click a task and open its **Logs** to see what it is doing.
 
-**Check:** all four tasks finish green.
+**Check:** all four tasks finish green. If the last two are shown as skipped, CourtListener had nothing new in the last day, and the no-data check did its job.
 
 ## Step 8. Look at the result
 
 ```
 docker compose exec mongo mongosh -u root -p rootpassword --quiet --eval "db.getSiblingDB('courts').court_documents.countDocuments()"
-docker compose exec mongo mongosh -u root -p rootpassword --quiet --eval "db.getSiblingDB('courts').court_documents.findOne()"
+docker compose exec mongo mongosh -u root -p rootpassword --quiet --eval "db.getSiblingDB('courts').court_documents.findOne({}, {'content.document_text': 0})"
+docker compose exec mongo mongosh -u root -p rootpassword --quiet --eval "db.getSiblingDB('courts').court_documents.countDocuments({'content.document_text': /./})"
 docker compose exec mongo mongosh -u root -p rootpassword --quiet --eval "db.getSiblingDB('courts').failed.find().toArray()"
 ```
 
-The first counts the documents, the second shows one, and the third lists anything that was set aside, with the reason.
+The first counts the documents. The second shows one, without its text, which can run to many pages. The third counts the documents that have text. The fourth lists anything that was set aside, with the reason.
 
 **Check:** the count is 40, or close to it, and the document has `metadata` and `content`.
 
@@ -156,6 +178,7 @@ After changing anything in the `cspipeline` folder, build the image again (step 
 | What you see | What it means, and what to do |
 | --- | --- |
 | `docker` is not recognized | Docker Desktop is not installed, or the terminal was opened before it was. Open a new terminal. |
+| `failed to connect to the docker API` ... `dockerDesktopLinuxEngine` | Docker Desktop is not running. Start it, wait until it says the engine is running, and run the command again. |
 | The build fails at `pip install` | Usually the network. Run the build again. The steps that had finished are not repeated. |
 | Step 4 ends in `FAILED` | The project does not fit this version of Airflow somewhere. The output names the test and the line. |
 | `env file ... .env not found` | The `.env` file is missing from the Airflow folder, or is still named `.env.example`. |
@@ -167,3 +190,15 @@ After changing anything in the `cspipeline` folder, build the image again (step 
 | A task fails and its log mentions `default_api` or `default_mongo` | The worker did not get its connections. Check that `docker-compose.override.yaml` is next to `docker-compose.yaml`. |
 
 The passwords in `docker-compose.override.yaml` are the defaults for a database that only your own computer can reach. Change them before using this anywhere else.
+
+## If Docker Desktop will not install or start on Windows
+
+These three came up, in this order, on a computer that had never had Docker or WSL on it.
+
+| What you see | What it means, and what to do |
+| --- | --- |
+| The installer stops with `Docker Desktop requires the "Virtual Machine Platform" Windows feature` | Switching that feature on takes administrator rights, which a per-user installation does not have. Run the installer again and choose the all-users installation, then restart the computer. |
+| Docker Desktop opens with `WSL is unresponsive` | Docker asked the Windows Subsystem for Linux for its version and got no answer. Restart the computer, then run `wsl --version` in a terminal. If it prints version lines, start Docker Desktop again. If it prints the error in the next row, WSL itself is not installed. |
+| `wsl --version` prints `Class not registered`, with a code ending in `REGDB_E_CLASSNOTREG` | The `wsl` command is only a launcher, the real WSL is not installed, and Windows could not install it by itself. Download the file ending in `.x64.msi` from the [latest WSL release](https://github.com/microsoft/WSL/releases/latest), run it, and restart the computer. |
+
+Docker Desktop is free for personal use. Its licence screen says when a company needs a paid plan.

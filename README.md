@@ -216,9 +216,12 @@ The pipeline needs nothing installed. The tests use `requests` to make real requ
 | `test_transform.py` | Documents saved and replaced, records that cannot be transformed, and loading from files. |
 | `test_end_to_end.py` | The whole pipeline in memory and over real HTTP, and the demo. |
 | `test_airflow_layer.py` | The DAG builders, the operators, the task functions and the example files. |
+| `test_docker_files.py` | The Docker files agree with the code: versions, connection names and the database login. |
 | `test_real_services.py` | The same tasks with the real Airflow hooks and a real MongoDB. |
 
 Where Airflow is not installed, the tests of the Airflow layer run against stand-ins for it, and the tests that need a real MongoDB skip themselves. On GitHub, a second job installs Airflow, starts a MongoDB, and runs everything again with nothing standing in. That job fails if any test is skipped.
+
+[docker/README.md](docker/README.md) has a step that runs these tests inside the Docker image, where Airflow is the real one.
 
 ## How it is put together
 

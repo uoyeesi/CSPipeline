@@ -5,14 +5,20 @@ in memory. This file does not. It is the proof that the thin layer over Airflow
 really fits Airflow.
 
 It needs Airflow with its HTTP and Mongo providers installed, and the address
-of a MongoDB in CSPIPELINE_TEST_MONGO_URI. GitHub Actions provides both. Where
-either is missing, these tests are skipped. The API is still the made-up one,
-served on this computer: CourtListener itself is never called by any test.
+of a MongoDB in CSPIPELINE_TEST_MONGO_URI. GitHub Actions provides both, and so
+does the Docker setup in this repository. Where either is missing, these tests
+are skipped. The API is still the made-up one, served on this computer:
+CourtListener itself is never called by any test.
+
+The tests keep to a database of their own and delete it afterwards. They never
+touch `courts`, where the pipeline keeps its documents.
 """
 import json
 import os
+import re
 import unittest
-from urllib.parse import urlsplit
+from pathlib import Path
+from urllib.parse import parse_qsl, unquote, urlsplit
 
 from cspipeline import courtlistener as cl
 
@@ -21,6 +27,47 @@ from .server import LocalApi
 
 MONGO_URI = os.environ.get("CSPIPELINE_TEST_MONGO_URI")
 DATABASE = "cspipeline_real_services_test"
+
+
+def airflow_connection_for(mongo_uri: str) -> dict:
+    """The Airflow connection that reaches the same MongoDB as an address such as
+    mongodb://user:password@host:27017/?authSource=admin
+
+    The options after the ? matter. A login that belongs to the admin database
+    is refused without authSource=admin, and that is the login the Docker setup has.
+    """
+    where = urlsplit(mongo_uri)
+    connection = {"conn_type": "mongo", "host": where.hostname, "port": where.port or 27017}
+    if where.username:
+        connection.update(login=unquote(where.username), password=unquote(where.password or ""))
+    options = dict(parse_qsl(where.query))
+    if options:
+        connection["extra"] = options
+    return connection
+
+
+class TheConnectionMadeFromAnAddress(unittest.TestCase):
+    """These run everywhere. They check the one piece of this file that can be checked without Airflow."""
+
+    def test_a_plain_address_as_on_github(self):
+        self.assertEqual(airflow_connection_for("mongodb://localhost:27017"),
+                         {"conn_type": "mongo", "host": "localhost", "port": 27017})
+
+    def test_no_port_means_the_usual_one(self):
+        self.assertEqual(airflow_connection_for("mongodb://db.example.test")["port"], 27017)
+
+    def test_a_login_and_its_options_are_kept(self):
+        made = airflow_connection_for("mongodb://app:p%40ss%3Aword@db.example.test:27018/?authSource=admin&tls=true")
+
+        self.assertEqual(made, {"conn_type": "mongo", "host": "db.example.test", "port": 27018, "login": "app",
+                                "password": "p@ss:word", "extra": {"authSource": "admin", "tls": "true"}})
+
+    def test_the_docker_setups_address_gives_exactly_the_connection_its_worker_uses(self):
+        # So running these tests against the Docker setup's MongoDB tests the very connection the pipeline runs on.
+        override = Path(__file__).resolve().parent.parent.joinpath("docker", "docker-compose.override.yaml").read_text(encoding="utf-8")
+        the_workers = json.loads(re.search(r"AIRFLOW_CONN_DEFAULT_MONGO: '(.*)'", override).group(1))
+
+        self.assertEqual(airflow_connection_for("mongodb://root:rootpassword@mongo:27017/?authSource=admin"), the_workers)
 
 
 class Messages:
@@ -35,7 +82,7 @@ class Messages:
 
 
 @unittest.skipUnless(REAL_AIRFLOW and MONGO_URI,
-                     "needs the real Airflow and a MongoDB at CSPIPELINE_TEST_MONGO_URI; GitHub Actions has both")
+                     "needs the real Airflow, and a MongoDB whose address is in CSPIPELINE_TEST_MONGO_URI")
 class RealHooksAndARealDatabase(unittest.TestCase):
     def setUp(self):
         import pymongo
@@ -46,11 +93,7 @@ class RealHooksAndARealDatabase(unittest.TestCase):
         self.addCleanup(self.client.drop_database, DATABASE)
 
         # Airflow reads a connection from an environment variable named after its id.
-        where = urlsplit(MONGO_URI)
-        mongo = {"conn_type": "mongo", "host": where.hostname, "port": where.port or 27017}
-        if where.username:
-            mongo.update(login=where.username, password=where.password)
-        os.environ["AIRFLOW_CONN_DEFAULT_MONGO"] = json.dumps(mongo)
+        os.environ["AIRFLOW_CONN_DEFAULT_MONGO"] = json.dumps(airflow_connection_for(MONGO_URI))
         self.addCleanup(os.environ.pop, "AIRFLOW_CONN_DEFAULT_MONGO", None)
         self.addCleanup(os.environ.pop, "AIRFLOW_CONN_DEFAULT_API", None)
 
